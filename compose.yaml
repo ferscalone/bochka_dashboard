@@ -1,0 +1,6 @@
+services:
+  valve:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${LAN_IP:-127.0.0.1}:7000:7000"

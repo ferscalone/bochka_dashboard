@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Управление клапаном</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f2;color:#1c342f;font:16px Inter,"Segoe UI",sans-serif}main{max-width:900px;margin:6vh auto;padding:24px}header,.row,.reading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}h1{font-size:clamp(28px,5vw,46px);letter-spacing:-.045em;margin:0}h2{font-size:19px;margin:0 0 18px}.badge{color:#465850;background:#e2e8e3;border-radius:20px;padding:8px 13px}.online{background:#d6f1dc;color:#225537}section{margin-top:20px;background:white;border:1px solid #d5ded8;border-radius:16px;padding:24px}label,small{display:block;color:#54685f}label{margin-bottom:6px}input,button{font:inherit;border:1px solid #bccbc1;border-radius:8px;padding:10px 12px;color:inherit}button{background:#f5f8f5;cursor:pointer;font-weight:600}button.primary{background:#186951;border-color:#186951;color:white}button:disabled{opacity:.5;cursor:default}input:focus-visible,button:focus-visible{outline:3px solid #e8ad41;outline-offset:2px}.group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.reading{margin:14px 0}.reading strong{font:600 clamp(42px,8vw,72px)/1.2 "Segoe UI",sans-serif}.track{height:12px;border-radius:8px;background:#e4ece7;overflow:hidden}.track span{display:block;height:100%;width:0;background:#238669;transition:width .28s}fieldset{padding:0;border:0;margin:20px 0 0}#pct{width:88px}#msg{color:#924018;min-height:1.2em}pre{white-space:pre-wrap}footer{margin-top:14px;font-size:14px;color:#51665e}button:active{transform:translateY(1px)}
+</style></head>
+<body><main><header><h1>Управление клапаном</h1><span class="badge" id="badge">Нет связи</span></header>
+<section><form id="connect"><label for="ip">IP-адрес ESP32</label><div class="group"><input id="ip" placeholder="192.168.1.50" required autocomplete="off" spellcheck="false"><button>Подключиться</button></div></form><footer id="network"></footer></section>
+<section><h2>Выход ЦАП</h2><div class="reading"><strong id="output">—</strong><span id="target">Задание —</span></div><div class="track"><span id="bar"></span></div>
+<fieldset id="controls" disabled><div class="row"><div class="group"><button type="button" class="primary" data-action="open">Открыть</button><button type="button" data-action="close">Закрыть</button></div><form id="set"><label for="pct">Открытие, %</label><div class="group"><input id="pct" type="number" min="1" max="100" step="1" value="50" required><button>Задать</button></div></form></div></fieldset></section>
+<section><div class="row"><h2>Диагностика</h2><div class="group"><button id="refresh">Статус</button><button id="scan" disabled>Сканировать I²C</button></div></div><pre id="result"></pre><div id="msg" role="status"></div></section></main>
+<script>
+const el = id => document.getElementById(id);
+let address = '', busy = false, online = false, timer, activeRead;
+el('ip').value = localStorage.getItem('valve-ip') || '';
+function controls() {
+  el('controls').disabled = el('scan').disabled = busy || !online;
+  el('refresh').disabled = busy || !address;
+  el('connect').querySelector('button').disabled = busy;
+}
+function clearState() {
+  online = false;
+  el('output').textContent = '—'; el('bar').style.width = '0%';
+  el('target').textContent = 'Задание —'; el('network').textContent = '';
+  el('badge').textContent = 'Нет связи'; el('badge').classList.remove('online');
+  controls();
+}
+async function request(action = 'status') {
+  if (!address || busy) return;
+  clearTimeout(timer);
+  activeRead?.abort();
+  const read = action === 'status';
+  const controller = new AbortController();
+  activeRead = read ? controller : null;
+  busy = !read;
+  controls();
+  const ip = address;
+  try {
+    const params = new URLSearchParams({ip, action, value: el('pct').value});
+    const res = await fetch('/api/' + (read ? 'status' : 'command') + '?' + params,
+      {signal:controller.signal, method:read ? 'GET' : 'POST',
+       headers:read ? {} : {'X-Valve-Command':'1'}});
+    if (!res.ok) throw new Error(await res.text());
+    if (action === 'scan') el('result').textContent = await res.text();
+    else {
+      const state = await res.json();
+      el('output').textContent = state.output < 0 ? '—' : state.output + '%';
+      el('target').textContent = 'Задание ' + (state.target < 0 ? '—' : state.target + '%');
+      el('bar').style.width = Math.max(0,state.output) + '%';
+      el('network').textContent = ip + '  ·  MAC ' + state.mac;
+      online = true; el('badge').textContent = 'На связи'; el('badge').classList.add('online');
+      el('msg').textContent = state.output < 0 ? 'Нет подтверждения от ЦАП' : '';
+    }
+  } catch (e) {
+    if (!controller.signal.aborted) {clearState(); el('msg').textContent = e.message;}
+  } finally {
+    if (!controller.signal.aborted) {
+      activeRead = null; busy = false; controls();
+      timer = setTimeout(() => request(), online ? 1000 : 4000);
+    }
+  }
+}
+el('connect').onsubmit = e => {
+  e.preventDefault(); if (busy) return;
+  address = el('ip').value.trim(); localStorage.setItem('valve-ip', address);
+  clearState(); el('result').textContent = ''; request();
+};
+el('set').onsubmit = e => {e.preventDefault(); request('set')};
+document.querySelectorAll('[data-action]').forEach(b => b.onclick = () => request(b.dataset.action));
+el('refresh').onclick = () => request(); el('scan').onclick = () => request('scan');
+if (el('ip').value) el('connect').requestSubmit(); else controls();
+</script></body></html>
