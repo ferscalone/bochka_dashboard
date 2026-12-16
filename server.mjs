@@ -3,7 +3,12 @@ import { isIPv4 } from 'node:net';
 import { readFile } from 'node:fs/promises';
 
 const page = await readFile(new URL('./index.html', import.meta.url));
-const actions = new Set(['open', 'close', 'set', 'scan']);
+import { DatabaseSync } from 'node:sqlite';
+const db = new DatabaseSync(process.env.HISTORY_PATH || '/data/events.db');
+db.exec('CREATE TABLE IF NOT EXISTS events(mac TEXT, boot INTEGER, id INTEGER, time INTEGER, text TEXT, bar REAL, PRIMARY KEY(mac,boot,id))');
+const save = db.prepare('INSERT OR IGNORE INTO events VALUES(?,?,?,?,?,?)');
+const history = db.prepare('SELECT time,text,bar FROM events WHERE mac=? ORDER BY time DESC,rowid DESC LIMIT 100');
+const actions = new Set(['adjust', 'configure', 'stop']);
 function isLan(ip) {
   return isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 }
@@ -24,27 +29,41 @@ http.createServer(async (req, res) => {
     if (!isLan(ip)) return send(400, 'Укажите локальный IPv4-адрес ESP32');
     const options = {signal: AbortSignal.timeout(3500), redirect: 'error'};
     let path = '/status';
-    let scan = false;
     if (command) {
       if (req.headers['x-valve-command'] !== '1' ||
           (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host))
         return send(403, 'Запрос отклонён');
       const action = url.searchParams.get('action');
-      const value = url.searchParams.get('value') || '';
-      if (!actions.has(action) || (action === 'set' && !/^(?:[1-9]\d?|100)$/.test(value)))
-        return send(400, 'Проверьте команду и процент открытия');
+      if (!actions.has(action)) return send(400, 'Неизвестная команда');
+      const body = new URLSearchParams({action});
+      if (action === 'configure') {
+        const mode = url.searchParams.get('mode');
+        const target = Number(url.searchParams.get('target'));
+        const tolerance = Number(url.searchParams.get('tolerance'));
+        if (!['auto','manual'].includes(mode) || !Number.isFinite(target) || target < 0.01 ||
+            !Number.isInteger(tolerance) || tolerance < 1 || tolerance > 30)
+          return send(400, 'Проверьте цель и допуск');
+        body.set('mode', mode);
+        body.set('target', String(target));
+        body.set('tolerance', String(tolerance));
+      }
       path = '/command';
-      scan = action === 'scan';
       Object.assign(options, {method: 'POST', headers: {'X-Valve-Command': '1'},
-        body: new URLSearchParams({action, value})});
+        body});
     }
     const upstream = await fetch('http://' + ip + path, options);
-    if (!upstream.ok) return send(502, upstream.status === 503 ? 'Ошибка связи ESP32 с ЦАП' : 'ESP32 отклонила запрос');
-    if (scan) return send(200, await upstream.text());
+    if (upstream.status === 409) return send(409, await upstream.text());
+    if (!upstream.ok) return send(502, 'ESP32 отклонила запрос');
     const state = await upstream.json();
-    if (state.device !== 'bochka-valve') return send(502, 'По этому адресу нет контроллера клапана');
+    if (state.device !== 'bochka-pressure') return send(502, 'Проверьте адрес и версию прошивки');
+    const now = Date.now();
+    for (const event of state.events) {
+      save.run(state.mac, state.boot, event.id, now - ((state.ms - event.ms) >>> 0), event.text, event.bar);
+    }
+    state.events = history.all(state.mac);
     send(200, JSON.stringify(state), 'application/json');
   } catch {
     send(502, 'Нет ответа от контроллера. Проверьте IP и доступность ESP32 с сервера.');
   }
 }).listen(7000, '0.0.0.0');
+

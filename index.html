@@ -1,72 +1,183 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Управление клапаном</title>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Давление в бочке</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#f3f5f2;color:#1c342f;font:16px Inter,"Segoe UI",sans-serif}main{max-width:900px;margin:6vh auto;padding:24px}header,.row,.reading{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}h1{font-size:clamp(28px,5vw,46px);letter-spacing:-.045em;margin:0}h2{font-size:19px;margin:0 0 18px}.badge{color:#465850;background:#e2e8e3;border-radius:20px;padding:8px 13px}.online{background:#d6f1dc;color:#225537}section{margin-top:20px;background:white;border:1px solid #d5ded8;border-radius:16px;padding:24px}label,small{display:block;color:#54685f}label{margin-bottom:6px}input,button{font:inherit;border:1px solid #bccbc1;border-radius:8px;padding:10px 12px;color:inherit}button{background:#f5f8f5;cursor:pointer;font-weight:600}button.primary{background:#186951;border-color:#186951;color:white}button:disabled{opacity:.5;cursor:default}input:focus-visible,button:focus-visible{outline:3px solid #e8ad41;outline-offset:2px}.group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.reading{margin:14px 0}.reading strong{font:600 clamp(42px,8vw,72px)/1.2 "Segoe UI",sans-serif}.track{height:12px;border-radius:8px;background:#e4ece7;overflow:hidden}.track span{display:block;height:100%;width:0;background:#238669;transition:width .28s}fieldset{padding:0;border:0;margin:20px 0 0}#pct{width:88px}#msg{color:#924018;min-height:1.2em}pre{white-space:pre-wrap}footer{margin-top:14px;font-size:14px;color:#51665e}button:active{transform:translateY(1px)}
-</style></head>
-<body><main><header><h1>Управление клапаном</h1><span class="badge" id="badge">Нет связи</span></header>
-<section><form id="connect"><label for="ip">IP-адрес ESP32</label><div class="group"><input id="ip" placeholder="192.168.1.50" required autocomplete="off" spellcheck="false"><button>Подключиться</button></div></form><footer id="network"></footer></section>
-<section><h2>Выход ЦАП</h2><div class="reading"><strong id="output">—</strong><span id="target">Задание —</span></div><div class="track"><span id="bar"></span></div>
-<fieldset id="controls" disabled><div class="row"><div class="group"><button type="button" class="primary" data-action="open">Открыть</button><button type="button" data-action="close">Закрыть</button></div><form id="set"><label for="pct">Открытие, %</label><div class="group"><input id="pct" type="number" min="1" max="100" step="1" value="50" required><button>Задать</button></div></form></div></fieldset></section>
-<section><div class="row"><h2>Диагностика</h2><div class="group"><button id="refresh">Статус</button><button id="scan" disabled>Сканировать I²C</button></div></div><pre id="result"></pre><div id="msg" role="status"></div></section></main>
+*{box-sizing:border-box}
+body{margin:0;background:#eff3f6;color:#172c3c;font:16px/1.45 Inter,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1020px,94%);margin:4vh auto}
+header,form,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,4vw,36px);letter-spacing:-.04em}h2{font-size:18px}
+small,label{color:#506478;font-size:14px}
+input,select,button{padding:10px 12px;border-radius:9px;font:inherit;border:1px solid #cad6df;color:inherit;background:white}
+button{background:#104c69;color:white;border:0;cursor:pointer;font-weight:600}
+button:disabled{opacity:.48;cursor:default}
+button:hover:enabled{filter:brightness(1.2)}
+#stop{background:#ab302b}
+#adjust{background:#087567}
+#ip{width:178px}
+#network{margin:8px 0 20px;display:block}
+.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:16px}
+section{padding:22px;border-radius:16px;border:1px solid #dce5eb;background:white;min-width:0}
+.hero{background:#10344c;color:white;border:none;display:flex;flex-direction:column;justify-content:space-between}
+.hero small{color:#bed3e0}
+#pressure{font-size:clamp(48px,7vw,78px);font-weight:600;letter-spacing:-.05em}
+#notice{padding:12px 16px;border-radius:10px;background:#d8e6ee;margin-bottom:16px}
+#notice.warn,#error{background:#ffe5e1;color:#95221d}
+#notice.ok{color:#15634d;background:#d4efe5}
+#error:not(:empty){padding:12px;margin:12px 0}
+#config{margin:18px 0}
+#config input,#config select{display:block;width:100%;margin-top:5px}
+#config label{flex:1;min-width:130px}
+#config button{align-self:flex-end}
+progress{width:100%;accent-color:#078577;height:12px}
+.valve{padding-top:16px}
+.valve b{font-size:20px}
+section.full{margin-top:16px}
+#events{max-height:340px;overflow:auto;margin-top:12px}
+.event{display:grid;grid-template-columns:175px 1fr auto;border-top:1px solid #edf1f4;padding:12px 0;gap:10px}
+#last{margin-top:12px;color:#186353}
+@media(max-width:740px){.grid{grid-template-columns:1fr}.event{grid-template-columns:1fr auto}.event small{grid-column:1/-1}section{padding:16px}main{margin:18px auto}}
+</style>
+</head>
+<body><main>
+<header><h1>Давление в бочке</h1>
+<form id="connect"><input id="ip" aria-label="IP платы" placeholder="IP ESP32" required><button>Подключить</button></form></header>
+<small id="network">Нет подключения</small>
+<div id="notice" role="status">Введите IP контроллера</div>
+<div class="grid">
+<section class="hero">
+<div class="row"><h2>Показание датчика</h2><span id="phase">—</span></div>
+<div><span id="pressure">—</span> бар</div>
+<div class="row"><span id="pa">— Па</span><small id="raw">Код АЦП —</small></div>
+<p id="band">Допуск —</p>
+</section>
+<section><h2>Положение клапанов</h2>
+<div class="valve"><div class="row">Впуск <b id="v0">—</b></div><progress id="p0" max="100" value="0"></progress><small id="d0">GPIO11 · VOUT0</small></div>
+<div class="valve"><div class="row">Выпуск <b id="v1">—</b></div><progress id="p1" max="100" value="0"></progress><small id="d1">GPIO12 · VOUT1</small></div>
+</section>
+</div>
+<section class="full">
+<div class="row"><h2>Регулирование</h2><small id="active">—</small></div>
+<form id="config">
+<label>Режим<select name="mode"><option value="manual">Ручной</option><option value="auto">Авто · 5 мин</option></select></label>
+<label>Цель, бар<input name="target" type="number" step="0.001" min="0.01" value="1" required></label>
+<label>Допуск, ±%<input name="tolerance" type="number" min="1" max="30" value="10" required></label>
+<button id="save" disabled>Применить</button></form>
+<div class="row"><button id="adjust" disabled>Отрегулировать давление</button><button id="stop" disabled>Стоп</button></div>
+<p id="error" role="alert"></p><p id="last" aria-live="polite"></p>
+</section>
+<section class="full"><h2>Журнал событий</h2><div id="events"></div></section>
+</main>
 <script>
-const el = id => document.getElementById(id);
-let address = '', busy = false, online = false, timer, activeRead;
-el('ip').value = localStorage.getItem('valve-ip') || '';
-function controls() {
-  el('controls').disabled = el('scan').disabled = busy || !online;
-  el('refresh').disabled = busy || !address;
-  el('connect').querySelector('button').disabled = busy;
+const $ = id => document.getElementById(id);
+let ip, poll, controller, busy = false, dirty = false, device, logKey;
+const format = n => n.toLocaleString('ru-RU',{minimumFractionDigits:3, maximumFractionDigits:3});
+const stages = {idle:'Ожидание', fill:'Впуск', drain:'Выпуск', settle:'Стабилизация', fault:'Блокировка'};
+function offline(message) {
+  $('network').textContent = ip ? ip + ' · нет связи' : 'Нет подключения';
+  $('notice').className = 'warn';
+  $('notice').textContent = message;
+  for (const id of ['pressure','pa','raw','phase','band','active','v0','v1','d0','d1','last']) $(id).textContent = '—';
+  $('p0').value = $('p1').value = 0;
+  $('save').disabled = $('adjust').disabled = true;
+  $('stop').disabled = !device;
 }
-function clearState() {
-  online = false;
-  el('output').textContent = '—'; el('bar').style.width = '0%';
-  el('target').textContent = 'Задание —'; el('network').textContent = '';
-  el('badge').textContent = 'Нет связи'; el('badge').classList.remove('online');
-  controls();
+function show(state) {
+  device = state.mac;
+  $('network').textContent = ip + ' · ' + state.mac + ' · обновлено ' + new Date().toLocaleTimeString('ru-RU');
+  const {bar,target,tolerance,phase,events} = state;
+  const delta = target * tolerance / 100;
+  const outside = bar !== null && Math.abs(bar-target) > delta + 0.000001;
+  $('pressure').textContent = bar === null ? '—' : format(bar);
+  $('pa').textContent = bar === null ? '— Па' : Math.round(bar*100000).toLocaleString('ru-RU') + ' Па';
+  $('phase').textContent = stages[phase];
+  $('stop').textContent = phase === 'fault' ? 'Проверить и сбросить аварию' : 'Стоп';
+  $('raw').textContent = 'Код АЦП ' + (state.raw ?? '—');
+  $('band').textContent = 'Допуск ' + format(target-delta) + ' – ' + format(target+delta) + ' бар';
+  $('active').textContent = (state.mode === 'auto' ? 'Авто · 5 мин' : 'Ручной') + ' · ' + format(target) + ' бар ±' + tolerance + '%';
+  $('notice').className = state.error || outside ? 'warn' : 'ok';
+  $('notice').textContent = [state.error, outside ? 'Давление вне допуска' : '', !state.error && !outside ? 'Давление в допуске' : ''].filter(Boolean).join(' · ');
+  state.valves.forEach(({position,mv,command},i) => {
+    $('v'+i).textContent = position < 0 ? 'Нет данных' : position + '%';
+    $('p'+i).value = Math.max(0,position);
+    $('d'+i).textContent = (mv < 0 ? 'Ошибка АЦП' : mv + ' мВ') + ' · команда ' + (command < 0 ? '—' : command + '%');
+  });
+  if (!dirty) for (const key of ['target','tolerance','mode']) $('config').elements[key].value = state[key];
+  $('save').disabled = phase !== 'idle';
+  $('adjust').disabled = dirty || phase !== 'idle';
+  $('stop').disabled = false;
+  const latest = events[0];
+  $('last').textContent = latest?.text || '';
+  if (latest && logKey !== latest.time) {
+    logKey = latest.time;
+    $('events').replaceChildren(...events.map(event => {
+      const row = document.createElement('div');
+      row.className = 'event';
+      for (const text of [new Date(event.time).toLocaleString('ru-RU'),event.text,event.bar === null ? '' : format(event.bar)+' бар']) {
+        const cell = document.createElement(row.childElementCount ? 'span' : 'small');
+        cell.textContent = text;
+        row.append(cell);
+      }
+      return row;
+    }));
+  }
 }
 async function request(action = 'status') {
-  if (!address || busy) return;
-  clearTimeout(timer);
-  activeRead?.abort();
-  const read = action === 'status';
-  const controller = new AbortController();
-  activeRead = read ? controller : null;
-  busy = !read;
-  controls();
-  const ip = address;
+  if (!ip || (busy && action !== 'stop')) return;
+  clearTimeout(poll);
+  controller?.abort();
+  const current = new AbortController();
+  controller = current;
+  busy = action !== 'status';
+  $('connect').querySelector('button').disabled = busy;
+  const params = new URLSearchParams({ip,action});
+  if (action === 'configure') for (const [k,v] of new FormData($('config'))) params.set(k,v);
+  if (busy) $('error').textContent = '';
   try {
-    const params = new URLSearchParams({ip, action, value: el('pct').value});
-    const res = await fetch('/api/' + (read ? 'status' : 'command') + '?' + params,
-      {signal:controller.signal, method:read ? 'GET' : 'POST',
-       headers:read ? {} : {'X-Valve-Command':'1'}});
-    if (!res.ok) throw new Error(await res.text());
-    if (action === 'scan') el('result').textContent = await res.text();
-    else {
-      const state = await res.json();
-      el('output').textContent = state.output < 0 ? '—' : state.output + '%';
-      el('target').textContent = 'Задание ' + (state.target < 0 ? '—' : state.target + '%');
-      el('bar').style.width = Math.max(0,state.output) + '%';
-      el('network').textContent = ip + '  ·  MAC ' + state.mac;
-      online = true; el('badge').textContent = 'На связи'; el('badge').classList.add('online');
-      el('msg').textContent = state.output < 0 ? 'Нет подтверждения от ЦАП' : '';
+    const res = await fetch('/api/' + (busy ? 'command' : 'status') + '?' + params,{
+      method:busy ? 'POST' : 'GET',headers:{'X-Valve-Command':'1'},
+      signal:AbortSignal.any([current.signal,AbortSignal.timeout(5500)])});
+    if (res.status === 409 || res.status === 400) {
+      const message = await res.text();
+      if (busy) $('error').textContent = message; else offline(message);
+      return;
     }
-  } catch (e) {
-    if (!controller.signal.aborted) {clearState(); el('msg').textContent = e.message;}
+    if (!res.ok) throw new Error(await res.text());
+    const state = await res.json();
+    if (current.signal.aborted) return;
+    if (busy) dirty = false;
+    show(state);
+  } catch(e) {
+    if (!current.signal.aborted) offline(e.message);
   } finally {
-    if (!controller.signal.aborted) {
-      activeRead = null; busy = false; controls();
-      timer = setTimeout(() => request(), online ? 1000 : 4000);
+    if (!current.signal.aborted) {
+      busy = false;
+      $('connect').querySelector('button').disabled = false;
+      poll = setTimeout(() => request(), 1500);
     }
   }
 }
-el('connect').onsubmit = e => {
-  e.preventDefault(); if (busy) return;
-  address = el('ip').value.trim(); localStorage.setItem('valve-ip', address);
-  clearState(); el('result').textContent = ''; request();
+$('config').oninput = () => {dirty = true; $('adjust').disabled = true};
+$('config').onsubmit = e => {e.preventDefault(); request('configure')};
+$('adjust').onclick = () => request('adjust');
+$('stop').onclick = () => request('stop');
+$('connect').onsubmit = e => {
+  e.preventDefault();
+  ip = $('ip').value.trim();
+  if (!ip) return;
+  localStorage.setItem('valve-ip',ip);
+  dirty = false;
+  device = logKey = null;
+  $('events').replaceChildren();
+  $('error').textContent = '';
+  offline('Подключение…');
+  request();
 };
-el('set').onsubmit = e => {e.preventDefault(); request('set')};
-document.querySelectorAll('[data-action]').forEach(b => b.onclick = () => request(b.dataset.action));
-el('refresh').onclick = () => request(); el('scan').onclick = () => request('scan');
-if (el('ip').value) el('connect').requestSubmit(); else controls();
+$('ip').value = localStorage.getItem('valve-ip') || '';
+if ($('ip').value) $('connect').requestSubmit();
 </script></body></html>
+

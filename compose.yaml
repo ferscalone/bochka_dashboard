@@ -2,5 +2,9 @@ services:
   valve:
     build: .
     restart: unless-stopped
+    volumes:
+      - history:/data
     ports:
       - "${LAN_IP:-127.0.0.1}:7000:7000"
+volumes:
+  history:
