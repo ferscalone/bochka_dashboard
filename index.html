@@ -36,10 +36,11 @@ section{padding:22px;border-radius:16px;border:1px solid #dce5eb;background:whit
 progress{width:100%;accent-color:#078577;height:12px}
 .valve{padding-top:16px}
 .valve b{font-size:20px}
-.manual{display:grid;grid-template-columns:minmax(76px,1fr) auto auto;gap:8px;margin-top:8px}
+.manual{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
 .manual input{width:100%;min-width:0}
-.manual button{padding-inline:10px}
-.manual button[type=button]{color:#104c69;background:#e4edf2}
+.manual button{padding-inline:6px;height:100%}
+.manual [data-percent="100"]{background:#087567}
+.manual [data-percent="0"]{color:#104c69;background:#e4edf2}
 #manualHint{display:block;margin-top:14px}
 section.full{margin-top:16px}
 #events{max-height:340px;overflow:auto;margin-top:12px}
@@ -62,14 +63,18 @@ section.full{margin-top:16px}
 </section>
 <section><h2>Управление клапанами</h2>
 <div class="valve"><div class="row">Впуск <b id="v0">—</b></div><progress id="p0" max="100" value="0"></progress><small id="d0">GPIO11 · VOUT0</small></div>
-<form class="manual" data-channel="inlet">
+<form class="manual" data-channel="inlet" aria-label="Впуск">
+  <button type="button" data-percent="100" disabled>Открыть на 100%</button>
+  <button type="button" data-percent="0" disabled>Закрыть</button>
   <input aria-label="Открытие впуска, %" name="percent" type="number" min="0" max="100" step="1" placeholder="0–100%" required>
-  <button disabled>Задать %</button><button type="button" disabled>Закрыть</button>
+  <button type="submit" disabled>Задать %</button>
 </form>
 <div class="valve"><div class="row">Выпуск <b id="v1">—</b></div><progress id="p1" max="100" value="0"></progress><small id="d1">GPIO12 · VOUT1</small></div>
-<form class="manual" data-channel="outlet">
+<form class="manual" data-channel="outlet" aria-label="Выпуск">
+  <button type="button" data-percent="100" disabled>Открыть на 100%</button>
+  <button type="button" data-percent="0" disabled>Закрыть</button>
   <input aria-label="Открытие выпуска, %" name="percent" type="number" min="0" max="100" step="1" placeholder="0–100%" required>
-  <button disabled>Задать %</button><button type="button" disabled>Закрыть</button>
+  <button type="submit" disabled>Задать %</button>
 </form>
 <small id="manualHint"></small>
 </section>
@@ -198,7 +203,9 @@ for (const form of manualForms) {
     e.preventDefault();
     request('valve', {channel, percent: form.elements.percent.valueAsNumber});
   };
-  form.querySelector('button[type=button]').onclick = () => request('valve', {channel, percent:0});
+  for (const button of form.querySelectorAll('[data-percent]')) {
+    button.onclick = () => request('valve', {channel, percent:button.dataset.percent});
+  }
 }
 $('config').onsubmit = e => {e.preventDefault(); request('configure')};
 $('adjust').onclick = () => request('adjust');
