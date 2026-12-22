@@ -105,6 +105,7 @@ function manualControls(hint) {
 }
 function offline(message) {
   $('network').textContent = ip ? ip + ' · нет связи' : 'Нет подключения';
+  $('notice').hidden = false;
   $('notice').className = 'warn';
   $('notice').textContent = message;
   for (const id of ['pressure','pa','raw','phase','band','active','v0','v1','d0','d1','last']) $(id).textContent = '—';
@@ -124,12 +125,21 @@ function show(state) {
   $('phase').textContent = stages[phase];
   $('stop').textContent = phase === 'fault' ? 'Проверить и сбросить аварию' : 'Стоп';
   $('raw').textContent = 'Код АЦП ' + (state.raw ?? '—');
-  $('band').textContent = 'Целевой диапазон ' + format(target-delta) + ' – ' + format(target+delta) + ' бар';
-  $('active').textContent = (state.mode === 'auto' ? 'Авто · 5 мин' : 'Ручной') + ' · ' + format(target) + ' бар ±' + tolerance + '%';
-  const pressureNotice = bar === null ? 'Нет данных XDB401' :
-    (outside ? 'Давление вне допуска' : 'Давление в допуске');
-  $('notice').className = state.error || bar === null || outside ? 'warn' : 'ok';
-  $('notice').textContent = [state.error, state.manualOnly ? 'Ручная проверка клапанов · XDB401 только для наблюдения' : pressureNotice].filter(Boolean).join(' · ');
+  const range = 'Целевой диапазон ' + format(target-delta) + ' – ' + format(target+delta) + ' бар';
+  $('band').textContent = state.externalRelief ? 'XDB401 · диапазон 0–2 бар · показания без калибровки' :
+    range + (outside && !state.manualOnly && !state.error ? ' · вне допуска' : '');
+  $('active').textContent = state.externalRelief ? 'Ручное управление' :
+    (state.mode === 'auto' ? 'Авто · 5 мин' : 'Ручной') + ' · ' + format(target) + ' бар ±' + tolerance + '%';
+  $('config').style.display = state.externalRelief ? 'none' : '';
+  $('adjust').hidden = Boolean(state.externalRelief);
+  const setupRequired = state.error === 'Проверьте защиту и задайте аварийный предел камеры';
+  const alarm = setupRequired ? '' : state.error;
+  const notice = alarm || (state.externalRelief ? 'Ручное управление · аварийный сброс выполняет отдельная автоматика' :
+    state.manualOnly ? 'Ручная проверка клапанов · XDB401 только для наблюдения' :
+    bar === null ? 'Нет данных XDB401' : '');
+  $('notice').hidden = !notice;
+  $('notice').className = alarm || (!state.manualOnly && bar === null) ? 'warn' : '';
+  $('notice').textContent = notice;
   state.valves.forEach(({position,mv,command},i) => {
     $('v'+i).textContent = position < 0 ? 'Нет данных' : position + '%';
     $('p'+i).value = Math.max(0,position);
@@ -146,7 +156,7 @@ function show(state) {
       : 'Задайте открытие от 0 до 100%. Через 60 с после первой команды оба клапана получат команду закрыться.';
   }
   const latest = events[0];
-  $('last').textContent = latest?.text || '';
+  $('last').textContent = latest?.text === state.error ? '' : latest?.text || '';
   if (latest && logKey !== latest.time) {
     logKey = latest.time;
     $('events').replaceChildren(...events.map(event => {
