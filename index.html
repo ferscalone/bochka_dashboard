@@ -121,16 +121,18 @@ function show(state) {
   $('raw').textContent = 'Код АЦП ' + (state.raw ?? '—');
   $('band').textContent = 'Целевой диапазон ' + format(target-delta) + ' – ' + format(target+delta) + ' бар';
   $('active').textContent = (state.mode === 'auto' ? 'Авто · 5 мин' : 'Ручной') + ' · ' + format(target) + ' бар ±' + tolerance + '%';
-  $('notice').className = state.error || outside ? 'warn' : 'ok';
-  $('notice').textContent = [state.error, outside ? 'Давление вне допуска' : '', !state.error && !outside ? 'Давление в допуске' : ''].filter(Boolean).join(' · ');
+  const pressureNotice = bar === null ? 'Нет данных XDB401' :
+    (outside ? 'Давление вне допуска' : 'Давление в допуске');
+  $('notice').className = state.error || bar === null || outside ? 'warn' : 'ok';
+  $('notice').textContent = [state.error, state.manualOnly ? 'Ручная проверка клапанов · XDB401 только для наблюдения' : pressureNotice].filter(Boolean).join(' · ');
   state.valves.forEach(({position,mv,command},i) => {
     $('v'+i).textContent = position < 0 ? 'Нет данных' : position + '%';
     $('p'+i).value = Math.max(0,position);
     $('d'+i).textContent = (mv < 0 ? 'Ошибка АЦП' : mv + ' мВ') + ' · команда ' + (command < 0 ? '—' : command + '%');
   });
   if (!dirty) for (const key of ['target','tolerance','mode']) $('config').elements[key].value = state[key];
-  $('save').disabled = phase !== 'idle';
-  $('adjust').disabled = dirty || phase !== 'idle';
+  $('save').disabled = state.manualOnly || phase !== 'idle';
+  $('adjust').disabled = state.manualOnly || dirty || phase !== 'idle';
   $('stop').disabled = false;
   manualControls(state.manualBlock ?? 'Обновите прошивку ESP32 для управления в процентах.');
   if (state.manualBlock === '') {
