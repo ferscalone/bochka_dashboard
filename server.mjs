@@ -8,7 +8,7 @@ const db = new DatabaseSync(process.env.HISTORY_PATH || '/data/events.db');
 db.exec('CREATE TABLE IF NOT EXISTS events(mac TEXT, boot INTEGER, id INTEGER, time INTEGER, text TEXT, bar REAL, PRIMARY KEY(mac,boot,id))');
 const save = db.prepare('INSERT OR IGNORE INTO events VALUES(?,?,?,?,?,?)');
 const history = db.prepare('SELECT time,text,bar FROM events WHERE mac=? ORDER BY time DESC,rowid DESC LIMIT 100');
-const actions = new Set(['adjust', 'configure', 'stop']);
+const actions = new Set(['adjust', 'configure', 'stop', 'valve']);
 function isLan(ip) {
   return isIPv4(ip) && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 }
@@ -36,6 +36,14 @@ http.createServer(async (req, res) => {
       const action = url.searchParams.get('action');
       if (!actions.has(action)) return send(400, 'Неизвестная команда');
       const body = new URLSearchParams({action});
+      if (action === 'valve') {
+        const channel = url.searchParams.get('channel');
+        const percent = url.searchParams.get('percent');
+        if (!['inlet', 'outlet'].includes(channel) || !/^(?:0|[1-9]\d?|100)$/.test(percent))
+          return send(400, 'Выберите клапан и целое число от 0 до 100');
+        body.set('channel', channel);
+        body.set('percent', percent);
+      }
       if (action === 'configure') {
         const mode = url.searchParams.get('mode');
         const target = Number(url.searchParams.get('target'));

@@ -36,6 +36,11 @@ section{padding:22px;border-radius:16px;border:1px solid #dce5eb;background:whit
 progress{width:100%;accent-color:#078577;height:12px}
 .valve{padding-top:16px}
 .valve b{font-size:20px}
+.manual{display:grid;grid-template-columns:minmax(76px,1fr) auto auto;gap:8px;margin-top:8px}
+.manual input{width:100%;min-width:0}
+.manual button{padding-inline:10px}
+.manual button[type=button]{color:#104c69;background:#e4edf2}
+#manualHint{display:block;margin-top:14px}
 section.full{margin-top:16px}
 #events{max-height:340px;overflow:auto;margin-top:12px}
 .event{display:grid;grid-template-columns:175px 1fr auto;border-top:1px solid #edf1f4;padding:12px 0;gap:10px}
@@ -53,11 +58,20 @@ section.full{margin-top:16px}
 <div class="row"><h2>Показание датчика</h2><span id="phase">—</span></div>
 <div><span id="pressure">—</span> бар</div>
 <div class="row"><span id="pa">— Па</span><small id="raw">Код АЦП —</small></div>
-<p id="band">Допуск —</p>
+<p id="band">Целевой диапазон —</p>
 </section>
-<section><h2>Положение клапанов</h2>
+<section><h2>Управление клапанами</h2>
 <div class="valve"><div class="row">Впуск <b id="v0">—</b></div><progress id="p0" max="100" value="0"></progress><small id="d0">GPIO11 · VOUT0</small></div>
+<form class="manual" data-channel="inlet">
+  <input aria-label="Открытие впуска, %" name="percent" type="number" min="0" max="100" step="1" placeholder="0–100%" required>
+  <button disabled>Задать %</button><button type="button" disabled>Закрыть</button>
+</form>
 <div class="valve"><div class="row">Выпуск <b id="v1">—</b></div><progress id="p1" max="100" value="0"></progress><small id="d1">GPIO12 · VOUT1</small></div>
+<form class="manual" data-channel="outlet">
+  <input aria-label="Открытие выпуска, %" name="percent" type="number" min="0" max="100" step="1" placeholder="0–100%" required>
+  <button disabled>Задать %</button><button type="button" disabled>Закрыть</button>
+</form>
+<small id="manualHint"></small>
 </section>
 </div>
 <section class="full">
@@ -76,7 +90,14 @@ section.full{margin-top:16px}
 const $ = id => document.getElementById(id);
 let ip, poll, controller, busy = false, dirty = false, device, logKey;
 const format = n => n.toLocaleString('ru-RU',{minimumFractionDigits:3, maximumFractionDigits:3});
-const stages = {idle:'Ожидание', fill:'Впуск', drain:'Выпуск', settle:'Стабилизация', fault:'Блокировка'};
+const stages = {idle:'Ожидание', fill:'Впуск', drain:'Выпуск', settle:'Стабилизация', fault:'Блокировка', direct:'Ручное управление'};
+const manualForms = document.querySelectorAll('.manual');
+function manualControls(hint) {
+  $('manualHint').textContent = hint;
+  for (const form of manualForms) {
+    for (const button of form.querySelectorAll('button')) button.disabled = Boolean(hint);
+  }
+}
 function offline(message) {
   $('network').textContent = ip ? ip + ' · нет связи' : 'Нет подключения';
   $('notice').className = 'warn';
@@ -85,6 +106,7 @@ function offline(message) {
   $('p0').value = $('p1').value = 0;
   $('save').disabled = $('adjust').disabled = true;
   $('stop').disabled = !device;
+  manualControls('Нет связи с контроллером');
 }
 function show(state) {
   device = state.mac;
@@ -97,7 +119,7 @@ function show(state) {
   $('phase').textContent = stages[phase];
   $('stop').textContent = phase === 'fault' ? 'Проверить и сбросить аварию' : 'Стоп';
   $('raw').textContent = 'Код АЦП ' + (state.raw ?? '—');
-  $('band').textContent = 'Допуск ' + format(target-delta) + ' – ' + format(target+delta) + ' бар';
+  $('band').textContent = 'Целевой диапазон ' + format(target-delta) + ' – ' + format(target+delta) + ' бар';
   $('active').textContent = (state.mode === 'auto' ? 'Авто · 5 мин' : 'Ручной') + ' · ' + format(target) + ' бар ±' + tolerance + '%';
   $('notice').className = state.error || outside ? 'warn' : 'ok';
   $('notice').textContent = [state.error, outside ? 'Давление вне допуска' : '', !state.error && !outside ? 'Давление в допуске' : ''].filter(Boolean).join(' · ');
@@ -110,6 +132,12 @@ function show(state) {
   $('save').disabled = phase !== 'idle';
   $('adjust').disabled = dirty || phase !== 'idle';
   $('stop').disabled = false;
+  manualControls(state.manualBlock ?? 'Обновите прошивку ESP32 для управления в процентах.');
+  if (state.manualBlock === '') {
+    $('manualHint').textContent = phase === 'direct'
+      ? 'До закрытия обоих клапанов ' + state.manualSeconds + ' с · «Стоп» закроет оба сразу'
+      : 'Задайте открытие от 0 до 100%. Через 60 с после первой команды оба клапана получат команду закрыться.';
+  }
   const latest = events[0];
   $('last').textContent = latest?.text || '';
   if (latest && logKey !== latest.time) {
@@ -126,7 +154,7 @@ function show(state) {
     }));
   }
 }
-async function request(action = 'status') {
+async function request(action = 'status', args = {}) {
   if (!ip || (busy && action !== 'stop')) return;
   clearTimeout(poll);
   controller?.abort();
@@ -134,7 +162,7 @@ async function request(action = 'status') {
   controller = current;
   busy = action !== 'status';
   $('connect').querySelector('button').disabled = busy;
-  const params = new URLSearchParams({ip,action});
+  const params = new URLSearchParams({ip,action,...args});
   if (action === 'configure') for (const [k,v] of new FormData($('config'))) params.set(k,v);
   if (busy) $('error').textContent = '';
   try {
@@ -149,7 +177,7 @@ async function request(action = 'status') {
     if (!res.ok) throw new Error(await res.text());
     const state = await res.json();
     if (current.signal.aborted) return;
-    if (busy) dirty = false;
+    if (busy && action !== 'valve') dirty = false;
     show(state);
   } catch(e) {
     if (!current.signal.aborted) offline(e.message);
@@ -162,6 +190,14 @@ async function request(action = 'status') {
   }
 }
 $('config').oninput = () => {dirty = true; $('adjust').disabled = true};
+for (const form of manualForms) {
+  const channel = form.dataset.channel;
+  form.onsubmit = e => {
+    e.preventDefault();
+    request('valve', {channel, percent: form.elements.percent.valueAsNumber});
+  };
+  form.querySelector('button[type=button]').onclick = () => request('valve', {channel, percent:0});
+}
 $('config').onsubmit = e => {e.preventDefault(); request('configure')};
 $('adjust').onclick = () => request('adjust');
 $('stop').onclick = () => request('stop');
@@ -172,6 +208,7 @@ $('connect').onsubmit = e => {
   localStorage.setItem('valve-ip',ip);
   dirty = false;
   device = logKey = null;
+  manualForms.forEach(form => form.reset());
   $('events').replaceChildren();
   $('error').textContent = '';
   offline('Подключение…');
