@@ -1,0 +1,13 @@
+# Only dashboard runtime and test inputs. Never send local ESP settings to Docker.
+**
+!package.json
+!package-lock.json
+!public/*.js
+!public/*.svg
+!public/*.html
+!public/*.css
+!public/fonts/*.woff2
+!public/fonts/OFL.txt
+!server/*.mjs
+!server/controller.wasm
+!tests/*.test.mjs

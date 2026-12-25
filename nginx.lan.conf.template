@@ -1,0 +1,50 @@
+map $http_upgrade $bochka_connection {
+    default upgrade;
+    ''      close;
+}
+
+# Login names come from the local htpasswd file. The prefix is case-sensitive.
+map $remote_user $bochka_role {
+    default viewer;
+    ~^op_   operator;
+}
+
+server {
+    listen 7000 ssl;
+    server_name _;
+    ssl_certificate /etc/bochka/fullchain.pem;
+    ssl_certificate_key /etc/bochka/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    proxy_http_version 1.1;
+    proxy_buffering off;
+    proxy_read_timeout 30s;
+    client_max_body_size 1k;
+
+    location = /device {
+        # The gateway authenticates the ESP with its own Bearer token.
+        proxy_set_header Host $http_host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $bochka_connection;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Cookie "";
+        proxy_set_header X-Proxy-Secret "";
+        proxy_set_header X-Scada-User "";
+        proxy_set_header X-Scada-Role "";
+        proxy_pass http://dashboard:7000;
+    }
+
+    location / {
+        auth_basic "Bochka";
+        auth_basic_user_file /etc/bochka/users.htpasswd;
+        proxy_set_header Host $http_host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $bochka_connection;
+        proxy_set_header Authorization "";
+        proxy_set_header Cookie "";
+        proxy_set_header X-Proxy-Secret "${PROXY_SECRET}";
+        proxy_set_header X-Scada-User $remote_user;
+        proxy_set_header X-Scada-Role $bochka_role;
+        proxy_pass http://dashboard:7000;
+    }
+}

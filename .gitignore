@@ -1,0 +1,11 @@
+node_modules/
+.toolchain/
+.pio/
+.vscode/
+*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+lan-private/

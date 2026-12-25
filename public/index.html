@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7fb">
+  <title>Гидроконтур · Гидробарокамера</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap top">
+      <div class="brand">
+        <svg width="37" height="37" viewBox="0 0 40 40" aria-hidden="true">
+          <rect fill="#2165eb" x="0" y="0" width="40" height="40" rx="11"/>
+          <path fill="white" d="M20 5C16 11 9.5 17 9.5 23a10.5 10.5 0 1 0 21 0C30.5 17 24 11 20 5Z"/>
+          <path fill="#2165eb" d="M13 22q3.5-2.7 7 0t7 0a7 7 0 1 1-14 0Z"/>
+        </svg>Гидроконтур
+      </div>
+      <nav>
+        <a href="#overview" id="overview-link"><i data-icon="grid"></i>Обзор</a>
+        <a href="#events" id="events-link"><i data-icon="history"></i>Журнал событий<span id="unread" hidden></span></a>
+      </nav>
+      <div class="connections">
+        <span id="connection"><b class="led"></b><span>Подключение</span></span>
+        <button id="demo" class="subtle" hidden><i data-icon="flask"></i>Симулятор<i data-icon="chevron"></i></button>
+        <time id="clock">––:––:––</time>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="headline">
+      <h1>Гидробарокамера</h1>
+      <span id="who" class="muted"><i data-icon="eye"></i><span>Просмотр</span></span>
+      <button id="claim" class="primary" disabled><i data-icon="lock"></i><span>Занять управление</span></button>
+    </div>
+    <div id="alert" role="alert" hidden>
+      <i data-icon="warn"></i><span></span><button id="reset" hidden>Сбросить аварию</button>
+    </div>
+    <div id="overview" class="layout">
+      <section class="panel plant">
+        <div class="panel-head">
+          <h2><i data-icon="gauge"></i>Давление</h2>
+          <span id="health" class="badge"><b class="led"></b><span>Нет данных</span></span>
+          <button id="ready" class="plain" disabled><i data-icon="circle"></i><span>Заполнение</span></button>
+        </div>
+        <div class="scene">
+          <div class="equipment">
+            <div id="illustration"></div>
+            <div class="reading" title="Избыточное давление">
+              <strong id="pressure">—</strong><span>атм</span>
+              <div id="megapascal"></div>
+            </div>
+            <div class="caption feed">Впуск <b id="feedValue">—</b></div>
+            <div class="caption drain">Слив <b id="drainValue">—</b></div>
+          </div>
+        </div>
+        <div class="metrics">
+          <div><label><i data-icon="target"></i>Уставка</label><strong id="target">—</strong> атм</div>
+          <div><label><i data-icon="range"></i>Диапазон допуска</label><strong id="band">—</strong> атм</div>
+          <div><label><i data-icon="wave"></i>Отклонение</label><strong id="deviation">—</strong> %</div>
+        </div>
+      </section>
+      <section class="panel regulation">
+        <div class="panel-head"><h2><i data-icon="tune"></i>Регулирование</h2>
+          <button class="plain help" id="regHelp" aria-label="О режимах"><i data-icon="info"></i></button>
+        </div>
+        <div class="mode switch">
+          <button id="auto" disabled><i data-icon="auto"></i>Авто</button>
+          <button id="notify" disabled><i data-icon="bell"></i>Уведомления</button>
+        </div>
+        <div class="parameters">
+          <div><label for="setting">Уставка, атм</label><div class="counter">
+            <button id="minus" disabled aria-label="Уменьшить уставку">−</button>
+            <input id="setting" type="text" inputmode="decimal" value="—" maxlength="6" disabled>
+            <button id="plus" disabled aria-label="Увеличить уставку">+</button>
+          </div></div>
+          <div><label for="tolerance">Допуск</label>
+            <div class="select"><select id="tolerance" disabled>
+              <option value="5">± 5 %</option><option value="6">± 6 %</option><option value="7">± 7 %</option>
+              <option value="8">± 8 %</option><option value="9">± 9 %</option><option value="10">± 10 %</option>
+            </select><i data-icon="chevron"></i></div>
+          </div>
+        </div>
+        <div class="action-row">
+          <button id="discard" hidden aria-label="Отменить изменения"><i data-icon="close"></i></button>
+          <button id="adjust" class="accent" disabled><i data-icon="bolt"></i><span>Отрегулировать давление</span></button>
+        </div>
+      </section>
+      <section class="panel chart">
+        <div class="panel-head">
+          <h2><i data-icon="chart"></i>История давления</h2>
+          <div class="switch periods">
+            <button data-seconds="300" aria-pressed="true">5 мин</button>
+            <button data-seconds="900">15 мин</button>
+            <button data-seconds="3600">1 час</button>
+          </div>
+        </div>
+        <div class="plot">
+          <canvas id="graph" role="img" aria-label="Давление в атмосферах по времени"></canvas>
+          <div id="tooltip" hidden></div>
+        </div>
+        <div class="legend"><span>Давление, атм</span><span>Уставка</span><span>Допуск</span></div>
+      </section>
+      <section class="panel valves">
+        <div class="panel-head">
+          <h2><i data-icon="valve"></i>Ручное управление</h2>
+          <button class="plain help" id="valveHelp" aria-label="О клапанах"><i data-icon="info"></i></button>
+        </div>
+        <div id="channels"></div>
+        <button id="stop" class="danger" disabled><i data-icon="halt"></i>Закрыть оба клапана</button>
+      </section>
+    </div>
+    <section id="events" class="panel" hidden>
+      <div class="panel-head"><h2><i data-icon="history"></i>Журнал событий</h2>
+        <div class="switch" id="filters"><button data-filter="all" aria-pressed="true">Все</button><button data-filter="warnings">Предупреждения и аварии</button></div>
+      </div>
+      <ol id="eventList"></ol>
+    </section>
+    <footer><span id="phase">Ожидание данных</span><span>Клапаны без обратной связи · Показаны команды</span></footer>
+  </main>
+  <template id="channel">
+    <div class="channel">
+      <div class="channel-title"><i></i><strong></strong><label>Команда <input type="number" inputmode="numeric" min="0" max="100" step="1" disabled> %</label></div>
+      <input type="range" min="0" max="100" step="1" value="0" disabled>
+      <div class="channel-buttons">
+        <button data-value="0" disabled>Закрыть</button><button data-value="100" disabled>Открыть</button>
+        <button class="set" disabled><i data-icon="check"></i>Задать</button>
+      </div>
+    </div>
+  </template>
+  <dialog id="dialog">
+    <form method="dialog">
+      <div class="panel-head"><h2 id="modalTitle"></h2><button class="plain" value="cancel" aria-label="Отменить"><i data-icon="close"></i></button></div>
+      <div id="details"></div>
+      <div id="actions"></div>
+    </form>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

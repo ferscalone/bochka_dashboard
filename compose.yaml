@@ -1,10 +1,14 @@
 services:
-  valve:
+  dashboard:
     build: .
-    restart: unless-stopped
-    volumes:
-      - history:/data
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ports:
-      - "${LAN_IP:-127.0.0.1}:7000:7000"
-volumes:
-  history:
+      - "127.0.0.1:7000:7000"
+    environment:
+      MODE: ${MODE:-sim}
+      SCADA_ORIGIN:
+      PROXY_SECRET:
+      DEVICE_TOKEN:

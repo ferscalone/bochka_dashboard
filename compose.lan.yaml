@@ -1,0 +1,59 @@
+name: bochka2-lan
+services:
+  dashboard:
+    build: .
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      MODE: real
+    command: ["node", "--env-file=/etc/bochka.env", "--env-file=/etc/proxy.env", "server/gateway.mjs"]
+    volumes:
+      - type: bind
+        source: ./lan-private/dashboard.env
+        target: /etc/bochka.env
+        read_only: true
+        bind: {create_host_path: false}
+      - &proxy-key
+        type: bind
+        source: ./lan-private/proxy.env
+        target: /etc/proxy.env
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [backend]
+
+  nginx:
+    image: nginx:alpine
+    depends_on: [dashboard]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: [/run, /var/cache/nginx, /etc/nginx/conf.d]
+    ports:
+      - "${LAN_ADDRESS:-127.0.0.1}:7000:7000"
+    networks: [default, backend]
+    volumes:
+      - *proxy-key
+      - type: bind
+        source: ./lan-private/nginx
+        target: /etc/bochka
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ./nginx.lan.conf.template
+        target: /etc/bochka.template
+        read_only: true
+        bind: {create_host_path: false}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        key="$$(sed -n 's/^PROXY_SECRET=//p' /etc/proxy.env | tr -d '\r')"
+        case "$$key" in ''|*[!A-Za-z0-9._~-]*) echo 'Invalid PROXY_SECRET' >&2; exit 1 ;; esac
+        [ "$${#key}" -ge 32 ] && [ "$${#key}" -le 128 ] || exit 1
+        PROXY_SECRET="$$key" envsubst '$$PROXY_SECRET' < /etc/bochka.template > /etc/nginx/conf.d/default.conf
+        exec nginx -g 'daemon off;'
+
+networks:
+  backend:
+    internal: true
